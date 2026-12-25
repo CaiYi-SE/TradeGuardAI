@@ -1,59 +1,72 @@
-
 import React from "react";
-import { Bell, UserCircle, LogOut } from "lucide-react";
+import { NavLink, useNavigate } from "react-router-dom";
+import { User, LogOut } from "lucide-react";
+import logo from "../assets/tradeguardai-logo.png";
+import { NAV_ITEMS_BY_ROLE } from "../config/navConfig";
 
-const Header = ({ user, navItems }) => {
+function Header({ user = { name: "Cai Yi", role: "System Administrator" } }) {
+  const navigate = useNavigate();
+  const navItems = NAV_ITEMS_BY_ROLE[user.role] || [];
+
+  const handleLogout = () => {
+    // 后续在这里清除 token / localStorage
+    navigate("/login");
+  };
+
   return (
-    <header className="bg-[#132920] text-white shadow-md">
-      <div className="flex items-center justify-between px-8 py-4">
+    <header className="w-full h-16 bg-white border-b border-gray-200 px-6 lg:px-10 flex items-center justify-between sticky top-0 z-30">
+      {/* 左侧：Logo + 动态导航栏 */}
+      <div className="flex items-center gap-6">
+        <img
+          src={logo}
+          alt="TradeGuard AI"
+          className="h-9 object-contain"
+        />
 
-        {/* Logo and Navigation */}
-        <div className="flex items-center gap-10">
-          <h1 className="text-2xl font-bold tracking-wide">
-            TradeGuard <span className="text-green-400">AI</span>
-          </h1>
+        <nav className="flex items-center gap-2">
+          {navItems.map(({ label, path, icon: Icon }) => (
+            <NavLink
+              key={path}
+              to={path}
+              className={({ isActive }) =>
+                `flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
+                  isActive
+                    ? "bg-[#E3EFE8] text-[#1D3B2D]"
+                    : "text-gray-600 hover:bg-gray-100"
+                }`
+              }
+            >
+              <Icon className="w-4 h-4" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      </div>
 
-          <nav className="flex items-center gap-6">
-            {navItems.map((item) => (
-              <a
-                key={item.name}
-                href={item.path}
-                className="text-sm text-gray-200 hover:text-green-400 transition"
-              >
-                {item.name}
-              </a>
-            ))}
-          </nav>
-        </div>
-
-        {/* User Profile */}
-        <div className="flex items-center gap-5">
-          <button className="hover:text-green-400">
-            <Bell size={20} />
-          </button>
-
-          <div className="flex items-center gap-2">
-            <UserCircle size={25} />
-
-            <div>
-              <p className="text-sm font-medium">
-                {user.name}
-              </p>
-              <p className="text-xs text-gray-300">
-                {user.role}
-              </p>
-            </div>
+      {/* 右侧：当前用户信息 + 退出登录 */}
+      <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-full bg-[#E3EFE8] flex items-center justify-center text-[#1D3B2D]">
+            <User className="w-4 h-4" />
           </div>
-
-          <button className="flex items-center gap-2 text-sm hover:text-green-400">
-            <LogOut size={18} />
-            Logout
-          </button>
+          <div className="leading-tight">
+            <p className="text-sm font-semibold text-gray-900">{user.name}</p>
+            <p className="text-xs text-gray-500">{user.role}</p>
+          </div>
         </div>
 
+        <div className="h-6 w-px bg-gray-200 mx-1" />
+
+        <button
+          onClick={handleLogout}
+          className="flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 transition cursor-pointer"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>Log Out</span>
+        </button>
       </div>
     </header>
   );
-};
+}
 
 export default Header;

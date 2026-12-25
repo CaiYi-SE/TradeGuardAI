@@ -1,39 +1,18 @@
-
 import React from "react";
+import { Outlet } from "react-router-dom";
 import Header from "./Header";
+import Footer from "./Footer";
 
-const navigation = {
-  ADMIN: [
-    { name: "Dashboard", path: "/dashboard" },
-    { name: "Manage Users", path: "/users" },
-  ],
-
-  CDE: [
-    { name: "Dashboard", path: "/dashboard" },
-    { name: "Shipments", path: "/shipments" },
-    { name: "Remarks", path: "/remarks" },
-  ],
-
-  CCM: [
-    { name: "Dashboard", path: "/dashboard" },
-    { name: "Shipments", path: "/shipments" },
-    { name: "Referred Cases", path: "/referred-cases" },
-    { name: "Remarks", path: "/remarks" },
-  ],
-};
-
-const MainLayout = ({ user, children }) => {
-  const navItems = navigation[user.role] || [];
-
+function MainLayout({ user }) {
   return (
-    <div className="min-h-screen bg-gray-100">
-      <Header user={user} navItems={navItems} />
-
-      <main className="p-8">
-        {children}
+    <div className="min-h-screen flex flex-col bg-[#F8FAF9]">
+      <Header user={user} />
+      <main className="flex-1 w-full max-w-[1400px] mx-auto px-6 lg:px-12 py-8">
+        <Outlet />
       </main>
+      <Footer />
     </div>
   );
-};
+}
 
 export default MainLayout;

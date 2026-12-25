@@ -1,16 +1,53 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom"; // 1. 导入跳转 Hook
 import { Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
 import logo from "../assets/tradeguardai-logo.png";
 
 function Login() {
+  const navigate = useNavigate(); // 2. 初始化 navigate
   const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState(""); // 3. 显示登录错误提示
+  const [loading, setLoading] = useState(false); // 4. 防止重复点击
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    // Connect this to your Spring Boot authentication endpoint later
-    console.log("Signing in with:", { userId, password });
+    setError("");
+    setLoading(true);
+
+    try {
+      const response = await fetch("http://localhost:8080/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, password }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setError(data.message || "Invalid User ID or password");
+        return;
+      }
+
+      // 保存当前登录用户信息（供 Header 和权限判断使用）
+      localStorage.setItem("user", JSON.stringify(data));
+
+      // 根据角色跳转不同页面
+      if (data.role === "System Administrator" || data.role === "Admin") {
+        navigate("/admin/users");
+      } else if (data.role === "CDE" || data.role === "Executives") {
+        navigate("/cde/shipments");
+      } else if (data.role === "CCM" || data.role === "Manager") {
+        navigate("/ccm/dashboard");
+      } else {
+        navigate("/admin/users");
+      }
+    } catch (err) {
+      setError("Cannot connect to server. Please make sure Spring Boot is running.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -261,13 +298,21 @@ function Login() {
               </div>
             </div>
 
+            {/* 错误提示 */}
+            {error && (
+              <div className="p-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl">
+                {error}
+              </div>
+            )}
+
             {/* Sign In Button */}
             <button
               type="submit"
-              className="w-full mt-2 bg-[#1D3B2D] hover:bg-[#162E23] text-white font-semibold text-sm py-3.5 px-6 rounded-xl flex items-center justify-between transition duration-150 cursor-pointer"
+              disabled={loading}
+              className="w-full mt-2 bg-[#1D3B2D] hover:bg-[#162E23] disabled:opacity-60 text-white font-semibold text-sm py-3.5 px-6 rounded-xl flex items-center justify-between transition duration-150 cursor-pointer"
             >
               <span className="w-5" />
-              <span>Sign In</span>
+              <span>{loading ? "Signing In..." : "Sign In"}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>

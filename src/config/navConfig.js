@@ -1,4 +1,4 @@
-import { Users, LayoutDashboard, FileCheck2, FolderKanban } from "lucide-react";
+import { Users, FolderKanban, FileCheck2, LayoutDashboard } from "lucide-react";
 
 export const NAV_ITEMS_BY_ROLE = {
   "System Administrator": [
