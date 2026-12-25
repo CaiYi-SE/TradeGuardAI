@@ -4,12 +4,17 @@ import { User, LogOut } from "lucide-react";
 import logo from "../assets/tradeguardai-logo.png";
 import { NAV_ITEMS_BY_ROLE } from "../config/navConfig";
 
-function Header({ user = { name: "Cai Yi", role: "System Administrator" } }) {
+function Header({ user }) {
   const navigate = useNavigate();
-  const navItems = NAV_ITEMS_BY_ROLE[user.role] || [];
+
+  // Use the passed prop, or fall back to the logged-in user saved in localStorage
+  const storedUser = localStorage.getItem("user");
+  const currentUser = user || (storedUser ? JSON.parse(storedUser) : null);
+
+  const navItems = NAV_ITEMS_BY_ROLE[currentUser?.role] || [];
 
   const handleLogout = () => {
-    // 后续在这里清除 token / localStorage
+    localStorage.removeItem("user");
     navigate("/login");
   };
 
@@ -46,17 +51,26 @@ function Header({ user = { name: "Cai Yi", role: "System Administrator" } }) {
       {/* 右侧：当前用户信息 + 退出登录 */}
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-[#E3EFE8] flex items-center justify-center text-[#1D3B2D]">
-            <User className="w-4 h-4" />
-          </div>
-          <div className="leading-tight">
-            <p className="text-sm font-semibold text-gray-900">{user.name}</p>
-            <p className="text-xs text-gray-500">{user.role}</p>
-          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/profile")}
+            className="flex items-center gap-3 px-2 py-1 rounded-lg hover:bg-gray-100 transition cursor-pointer text-left"
+          >
+            <div className="w-9 h-9 rounded-full bg-[#E3EFE8] flex items-center justify-center text-[#1D3B2D]">
+              <User className="w-4 h-4" />
+            </div>
+            <div className="leading-tight">
+              <p className="text-sm font-semibold text-gray-900">
+                {currentUser?.fullName || currentUser?.name || "User"}
+              </p>
+              <p className="text-xs text-gray-500">
+                {currentUser?.role || ""}
+              </p>
+            </div>
+          </button>
         </div>
 
-        <div className="h-6 w-px bg-gray-200 mx-1" />
-
+      <div className="h-6 w-px bg-gray-200 mx-1" />
         <button
           onClick={handleLogout}
           className="flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 transition cursor-pointer"

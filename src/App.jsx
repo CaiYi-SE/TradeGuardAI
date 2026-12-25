@@ -3,24 +3,25 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import Login from "./pages/Login";
 import MainLayout from "./layout/MainLayout";
 import UserManagement from "./pages/admin/UserManagement";
+import RegisterUser from "./pages/admin/RegisterUser";
+import Profile from "./pages/Profile";
+import Shipments from "./pages/Shipments";
+import CreateShipment from "./pages/CreateShipment";
 
 function App() {
-  // 后续接上真实登录后，从 Context 或 localStorage 读取
-  const currentUser = {
-    name: "Cai Yi",
-    role: "System Administrator",
-  };
-
   return (
     <Routes>
       {/* 独立登录页（无 Header / Footer） */}
       <Route path="/" element={<Navigate to="/login" replace />} />
       <Route path="/login" element={<Login />} />
 
-      {/* 登录后共用 Header + Footer 的页面 */}
-      <Route element={<MainLayout user={currentUser} />}>
+      {/* 登录后共用 Header + Footer 的页面（MainLayout/Header 会自动从 localStorage 读取登录用户） */}
+      <Route element={<MainLayout />}>
         <Route path="/admin/users" element={<UserManagement />} />
-        {/* 后续 CDE 和 CCM 的路由直接加在这里 */}
+        <Route path="/admin/users/register" element={<RegisterUser />} />
+        <Route path="/shipments" element={<Shipments />} />
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/shipments/create" element={<CreateShipment />} />
       </Route>
 
       <Route path="*" element={<div className="p-6">404 Page Not Found</div>} />

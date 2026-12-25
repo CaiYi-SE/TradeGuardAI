@@ -37,9 +37,9 @@ function Login() {
       if (data.role === "System Administrator" || data.role === "Admin") {
         navigate("/admin/users");
       } else if (data.role === "CDE" || data.role === "Executives") {
-        navigate("/cde/shipments");
+        navigate("/shipments");
       } else if (data.role === "CCM" || data.role === "Manager") {
-        navigate("/ccm/dashboard");
+        navigate("/shipments");
       } else {
         navigate("/admin/users");
       }
