@@ -7,6 +7,8 @@ import {
   Upload,
   Trash2,
   AlertCircle,
+  Info,
+  X,
 } from "lucide-react";
 
 const ALLOWED_EXTENSIONS = ["pdf", "png", "jpg", "jpeg"];
@@ -45,6 +47,7 @@ function CreateShipment() {
 
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   // Re-fetch next Shipment ID whenever K1 / K2 changes
   useEffect(() => {
@@ -102,62 +105,69 @@ function CreateShipment() {
     setFiles((prev) => prev.filter((item) => item.id !== id));
   };
 
-    const handleCreateShipment = async (e) => {
-        e.preventDefault();
+  // Step 1: Validate inputs, then open confirmation modal
+  const handleCreateClick = (e) => {
+    e.preventDefault();
 
-        const newErrors = {};
-        if (!shipmentReference.trim()) {
-        newErrors.shipmentReference = "Shipment reference is required.";
+    const newErrors = {};
+    if (!shipmentReference.trim()) {
+      newErrors.shipmentReference = "Shipment reference is required.";
+    }
+    if (shipmentDescription.trim().length > 300) {
+      newErrors.shipmentDescription = "Maximum 300 characters allowed.";
+    }
+
+    setErrors(newErrors);
+    if (Object.keys(newErrors).length > 0) return;
+
+    setShowConfirmModal(true);
+  };
+
+  // Step 2: Actually submit to backend after clicking Confirm
+  const handleConfirmCreate = async () => {
+    setShowConfirmModal(false);
+    setSubmitting(true);
+    try {
+      const formData = new FormData();
+      formData.append("userId", currentUser?.userId);
+      formData.append("shipmentType", shipmentType);
+      formData.append("shipmentReference", shipmentReference.trim());
+      if (shipmentDescription.trim()) {
+        formData.append("shipmentDescription", shipmentDescription.trim());
+      }
+      files.forEach((item) => {
+        formData.append("files", item.file);
+      });
+
+      const response = await fetch(
+        "http://localhost:8080/api/shipments/with-documents",
+        {
+          method: "POST",
+          body: formData,
         }
-        if (shipmentDescription.trim().length > 300) {
-        newErrors.shipmentDescription = "Maximum 300 characters allowed.";
-        }
+      );
 
-        setErrors(newErrors);
-        if (Object.keys(newErrors).length > 0) return;
-
-        setSubmitting(true);
-        try {
-        const formData = new FormData();
-        formData.append("userId", currentUser?.userId);
-        formData.append("shipmentType", shipmentType);
-        formData.append("shipmentReference", shipmentReference.trim());
-        if (shipmentDescription.trim()) {
-            formData.append("shipmentDescription", shipmentDescription.trim());
-        }
-        files.forEach((item) => {
-            formData.append("files", item.file);
-        });
-
-        const response = await fetch(
-            "http://localhost:8080/api/shipments/with-documents",
-            {
-            method: "POST",
-            body: formData,
-            }
-        );
-
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            setErrors({
-            server: data.message || "Failed to create shipment and upload files.",
-            });
-            return;
-        }
-
-        navigate("/shipments");
-        } catch (err) {
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
         setErrors({
-            server:
-            "Cannot connect to server. Please make sure Spring Boot is running.",
+          server: data.message || "Failed to create shipment and upload files.",
         });
-        } finally {
-        setSubmitting(false);
-        }
-    };
+        return;
+      }
+
+      navigate("/shipments");
+    } catch (err) {
+      setErrors({
+        server:
+          "Cannot connect to server. Please make sure Spring Boot is running.",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
-    <form onSubmit={handleCreateShipment} noValidate className="w-full">
+    <form onSubmit={handleCreateClick} noValidate className="w-full">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
@@ -439,6 +449,95 @@ function CreateShipment() {
           <span>{submitting ? "Creating..." : "Create Shipment"}</span>
         </button>
       </div>
+
+      {/* ================= Review Shipment Information Confirmation Modal ================= */}
+      {showConfirmModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
+          <div className="w-full max-w-lg bg-white border border-gray-200 rounded-2xl shadow-xl p-6">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-4 mb-2.5">
+              <div className="flex items-center gap-2.5">
+                <Info className="w-5 h-5 text-[#111827] shrink-0" />
+                <h2 className="text-base font-bold text-[#111827]">
+                  Review Shipment Information
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowConfirmModal(false)}
+                className="text-gray-400 hover:text-gray-600 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Subtitle */}
+            <p className="text-sm text-gray-600 leading-relaxed mb-5 pl-7">
+              Please review all shipment information below carefully to ensure
+              that the details are accurate and complete before confirming.
+            </p>
+
+            {/* Shipment Information Section */}
+            <div className="pl-7 mb-4">
+              <h3 className="text-sm font-bold text-[#111827] mb-1">
+                Shipment Information
+              </h3>
+              <p className="text-sm text-gray-700 break-words">
+                Shipment Reference: {shipmentReference || "-"}
+              </p>
+              <p className="text-sm text-gray-700 break-all whitespace-pre-wrap">
+                Shipment Description: {shipmentDescription || "-"}
+              </p>
+            </div>
+
+            {/* Trade Document Section */}
+            <div className="pl-7 mb-6">
+              <h3 className="text-sm font-bold text-[#111827] mb-1">
+                Trade Document
+              </h3>
+              <p className="text-sm text-gray-700">
+                Total: {files.length}{" "}
+                {files.length === 1 ? "Document" : "Documents"}
+              </p>
+              <p className="text-sm text-gray-700 mt-0.5">
+                Uploaded Documents:
+              </p>
+              {files.length === 0 ? (
+                <p className="text-sm text-gray-400 mt-0.5">
+                  No documents uploaded.
+                </p>
+              ) : (
+                <ol className="list-decimal list-inside text-sm text-gray-700 mt-0.5 space-y-0.5 max-h-36 overflow-y-auto">
+                  {files.map((item, idx) => (
+                    <li key={item.id || idx} className="truncate">
+                      {item.name}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+
+            {/* Footer Buttons */}
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowConfirmModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#1D3B2D] hover:bg-[#162E23] rounded-lg transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleConfirmCreate}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#1D3B2D] hover:bg-[#162E23] disabled:opacity-60 rounded-lg transition cursor-pointer"
+              >
+                {submitting ? "Creating..." : "Confirm"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

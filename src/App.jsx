@@ -7,6 +7,7 @@ import RegisterUser from "./pages/admin/RegisterUser";
 import Profile from "./pages/Profile";
 import Shipments from "./pages/Shipments";
 import CreateShipment from "./pages/CreateShipment";
+import ExtractDocument from "./pages/ExtractDocument";
 
 function App() {
   return (
@@ -22,6 +23,7 @@ function App() {
         <Route path="/shipments" element={<Shipments />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/shipments/create" element={<CreateShipment />} />
+        <Route path="/documents/extract" element={<ExtractDocument />} />
       </Route>
 
       <Route path="*" element={<div className="p-6">404 Page Not Found</div>} />
