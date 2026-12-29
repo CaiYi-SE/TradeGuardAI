@@ -34,15 +34,15 @@ function RegisterUser() {
 
   const validateForm = () => {
     const errors = {};
-    // Only allow @gmail.com, @hotmail.com, or @yahoo.com (case-insensitive)
-    const emailRegex = /^[^\s@]+@(gmail|hotmail|yahoo)\.com$/i;
+    // Only allow @gmail.com, @hotmail.com, @outlook.com, or @yahoo.com (case-insensitive)
+    const emailRegex = /^[^\s@]+@(gmail|hotmail|outlook|yahoo)\.com$/i;
 
     if (!formData.fullName.trim()) {
         errors.fullName = "Enter the user's full name.";
     }
 
     if (!formData.email.trim() || !emailRegex.test(formData.email.trim())) {
-        errors.email = "Email must end with @gmail.com, @hotmail.com, or @yahoo.com.";
+        errors.email = "Email must end with @gmail.com, @hotmail.com, @outlook.com, or @yahoo.com.";
     }
 
     if (!formData.role) {
@@ -70,13 +70,15 @@ function RegisterUser() {
       return;
     }
 
-    setLoading(true);
+    setLoading(true); //Prevent users from submitting multiple times
+
     try {
+      // Send POST request to Spring Boot backend to register the user
       const response = await fetch("http://localhost:8080/api/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fullName: formData.fullName.trim(),
+        body: JSON.stringify({ //Converts JavaScript object into JSON
+          fullName: formData.fullName.trim(), // trim(): removes whitespace from both ends of a string
           email: formData.email.trim(),
           role: formData.role,
           password: formData.password,
@@ -100,7 +102,7 @@ function RegisterUser() {
     }
   };
 
-  const InlineError = ({ message }) => {
+  const InlineError = ({ message }) => { //display an error message beside a form field, such as an invalid email or missing password
     if (!message) return null;
     return (
       <span className="inline-flex items-center gap-1 text-xs font-medium text-[#B4534B]">
@@ -115,10 +117,6 @@ function RegisterUser() {
       {/* Breadcrumb & Page Title */}
       <div className="mb-8">
         <nav className="text-xs text-gray-500 mb-2 flex items-center gap-1.5">
-          <Link to="/admin/users" className="hover:text-gray-800 transition">
-            Dashboard
-          </Link>
-          <span>/</span>
           <Link to="/admin/users" className="hover:text-gray-800 transition">
             User Management
           </Link>
@@ -210,17 +208,17 @@ function RegisterUser() {
                     name="role"
                     value={formData.role}
                     onChange={handleChange}
-                    className={`w-full appearance-none px-4 py-2.5 pr-10 text-sm bg-white border border-[#D1D5DB] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1E3B2E] focus:border-transparent transition ${
-                      formData.role ? "text-[#111827]" : "text-[#111827]"
-                    }`}
+                    className="w-full appearance-none px-4 py-2.5 pr-10 text-sm text-black bg-white border border-[#D1D5DB] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1E3B2E] focus:border-transparent transition"
                   >
-                    <option value="" disabled>
+                    <option value="" disabled className="bg-white text-black">
                       Select a role
                     </option>
-                    <option value="CDE">
+
+                    <option value="CDE" className="bg-white text-black">
                       Customs Declaration Executive
                     </option>
-                    <option value="CCM">
+
+                    <option value="CCM" className="bg-white text-black">
                       Customs Clearance Manager
                     </option>
                   </select>

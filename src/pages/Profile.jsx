@@ -34,10 +34,10 @@ function Profile() {
     setEmailSuccess("");
 
     const trimmed = email.trim();
-    const emailRegex = /^[^\s@]+@(gmail|hotmail|yahoo)\.com$/i;
+    const emailRegex = /^[^\s@]+@(gmail|hotmail|outlook|yahoo)\.com$/i;
     if (!trimmed || !emailRegex.test(trimmed)) {
       setEmailError(
-        "Email must end with @gmail.com, @hotmail.com, or @yahoo.com."
+        "Email must end with @gmail.com, @hotmail.com, @outlook.com, or @yahoo.com."
       );
       return;
     }
