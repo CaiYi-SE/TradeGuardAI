@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   AlertCircle,
   ScanText,
+  Loader2,
 } from "lucide-react";
 
 const toFieldList = (data) => {
@@ -45,10 +46,23 @@ const toFieldMap = (list) => {
   return result;
 };
 
+const readErrorMessage = async (res, fallback) => {
+  const text = await res.text().catch(() => "");
+  if (!text) return `${fallback} (HTTP ${res.status})`;
+  try {
+    const json = JSON.parse(text);
+    const detail = json.message || json.detail || json.error;
+    return detail
+      ? `${detail} (HTTP ${res.status})`
+      : `${fallback} (HTTP ${res.status})`;
+  } catch {
+    return `${fallback} (HTTP ${res.status})`;
+  }
+};
+
 function ExtractDocument() {
   const location = useLocation();
   const navigate = useNavigate();
-  const fieldInputRefs = useRef({});
 
   const storedUser = localStorage.getItem("user");
   const currentUser = storedUser ? JSON.parse(storedUser) : null;
@@ -68,55 +82,142 @@ function ExtractDocument() {
     "PDF"
   ).toUpperCase();
   const filePath = doc?.filePath || "";
-  const isPdf = fileFormat === "PDF";
 
   // Document viewer state
   const [zoom, setZoom] = useState(100);
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(isPdf ? 2 : 1);
+  const [totalPages, setTotalPages] = useState(1);
   const [activeFieldId, setActiveFieldId] = useState(null);
+
+  // Refs for click-document-to-edit and StrictMode-safe single auto-extraction
+  const fieldInputRefs = useRef({});
+  const autoAttemptedKeyRef = useRef("");
+  const inFlightOcrRef = useRef(null);
 
   // Dynamic extracted fields state
   const [originalMap, setOriginalMap] = useState({});
   const [fields, setFields] = useState([]);
   const [loadingData, setLoadingData] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [extracting, setExtracting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
 
-  // Load saved extracted fields from MySQL on page open
+  const applyFieldList = (data, resetPage = false) => {
+    const list = toFieldList(data);
+    setFields(list);
+    setOriginalMap(toFieldMap(list));
+
+    const maxPage = list.reduce(
+      (max, f) => Math.max(max, f.bbox?.page || 1),
+      1
+    );
+    setTotalPages(Math.max(maxPage, 1));
+    if (resetPage) setCurrentPage(1);
+    return list;
+  };
+
+  // Load saved fields from MySQL; automatically run OCR once if none exist yet
   useEffect(() => {
     if (!shipmentId || !documentId) return;
 
-    const fetchExtracted = async () => {
+    let cancelled = false;
+    const docKey = `${shipmentId}::${documentId}`;
+
+    const loadAndAutoExtract = async () => {
       try {
         setLoadingData(true);
+        setExtracting(false);
         setErrorMsg("");
-        const res = await fetch(
+
+        const getRes = await fetch(
           `http://localhost:8080/api/shipments/${shipmentId}/documents/${documentId}/extract`
         );
-        if (!res.ok) throw new Error("Failed to load extracted data.");
-        const data = await res.json();
 
-        const list = toFieldList(data);
-        setFields(list);
-        setOriginalMap(toFieldMap(list));
+        if (!getRes.ok) {
+          const msg = await readErrorMessage(
+            getRes,
+            "Failed to load extracted data from server."
+          );
+          if (!cancelled) setErrorMsg(msg);
+          return;
+        }
 
-        const maxPage = list.reduce(
-          (max, f) => Math.max(max, f.bbox?.page || 1),
-          1
-        );
-        setTotalPages(Math.max(maxPage, 1));
-      } catch (err) {
-        setErrorMsg("Could not load extracted data from server.");
-      } finally {
+        const savedData = await getRes.json();
+        if (cancelled) return;
+
+        const list = applyFieldList(savedData);
         setLoadingData(false);
+
+        if (list.length > 0) return;
+
+        // Reuse any in-flight OCR request (prevents duplicate calls in React StrictMode)
+        let ocrPromise = null;
+        if (inFlightOcrRef.current?.key === docKey) {
+          ocrPromise = inFlightOcrRef.current.promise;
+        } else if (autoAttemptedKeyRef.current !== docKey) {
+          autoAttemptedKeyRef.current = docKey;
+          const promise = (async () => {
+            const ocrRes = await fetch(
+              `http://localhost:8080/api/shipments/${shipmentId}/documents/${documentId}/extract/run`,
+              { method: "POST" }
+            );
+            if (!ocrRes.ok) {
+              throw new Error(
+                await readErrorMessage(
+                  ocrRes,
+                  "Automatic OCR extraction failed."
+                )
+              );
+            }
+            return await ocrRes.json();
+          })();
+
+          inFlightOcrRef.current = { key: docKey, promise };
+          promise
+            .finally(() => {
+              if (inFlightOcrRef.current?.promise === promise) {
+                inFlightOcrRef.current = null;
+              }
+            })
+            .catch(() => {});
+          ocrPromise = promise;
+        }
+
+        if (ocrPromise) {
+          setExtracting(true);
+          const ocrData = await ocrPromise;
+          if (cancelled) return;
+
+          applyFieldList(ocrData, true);
+          setSavedNotice(true);
+          setTimeout(() => setSavedNotice(false), 3000);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof TypeError) {
+          setErrorMsg(
+            "Cannot reach Spring Boot (http://localhost:8080). Make sure XAMPP (MySQL), Spring Boot, and FastAPI are running."
+          );
+        } else {
+          setErrorMsg(
+            err.message || "Could not load extracted data from server."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingData(false);
+          setExtracting(false);
+        }
       }
     };
 
-    fetchExtracted();
+    loadAndAutoExtract();
+
+    return () => {
+      cancelled = true;
+    };
   }, [shipmentId, documentId]);
 
   const hasUnsavedChanges = useMemo(() => {
@@ -153,49 +254,7 @@ function ExtractDocument() {
     if (inputEl) {
       inputEl.scrollIntoView({ behavior: "smooth", block: "center" });
       inputEl.focus();
-      inputEl.select(); // highlights existing text so you can type immediately
-    }
-  };
-
-  const handleRunOcr = async () => {
-    if (!shipmentId || !documentId) {
-      setErrorMsg("Missing shipment or document information.");
-      return;
-    }
-
-    try {
-      setExtracting(true);
-      setErrorMsg("");
-      const res = await fetch(
-        `http://localhost:8080/api/shipments/${shipmentId}/documents/${documentId}/extract/run`,
-        { method: "POST" }
-      );
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setErrorMsg(data.message || "OCR extraction failed.");
-        return;
-      }
-
-      const list = toFieldList(data);
-      setFields(list);
-      setOriginalMap(toFieldMap(list));
-
-      const maxPage = list.reduce(
-        (max, f) => Math.max(max, f.bbox?.page || 1),
-        1
-      );
-      setTotalPages(Math.max(maxPage, 1));
-      setCurrentPage(1);
-
-      setSavedNotice(true);
-      setTimeout(() => setSavedNotice(false), 3000);
-    } catch (err) {
-      setErrorMsg(
-        "Could not reach OCR service. Make sure Spring Boot and FastAPI are running."
-      );
-    } finally {
-      setExtracting(false);
+      inputEl.select();
     }
   };
 
@@ -225,15 +284,14 @@ function ExtractDocument() {
         }
       );
 
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg(data.message || "Failed to save changes.");
+        const msg = await readErrorMessage(res, "Failed to save changes.");
+        setErrorMsg(msg);
         return;
       }
 
-      const list = toFieldList(data);
-      setFields(list);
-      setOriginalMap(toFieldMap(list));
+      const data = await res.json();
+      applyFieldList(data);
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 3000);
     } catch (err) {
@@ -245,7 +303,6 @@ function ExtractDocument() {
     }
   };
 
-  // Build overlays for all edited fields that have a bounding box
   const getEditedOverlays = () =>
     fields
       .filter((f) => {
@@ -259,7 +316,6 @@ function ExtractDocument() {
         bbox: f.bbox,
       }));
 
-  // Export edited PDF (for Download to File Explorer or Print)
   const fetchEditedPdfBlob = async () => {
     const res = await fetch("http://localhost:8000/export-pdf", {
       method: "POST",
@@ -269,7 +325,11 @@ function ExtractDocument() {
         overlays: getEditedOverlays(),
       }),
     });
-    if (!res.ok) throw new Error("Failed to generate edited document.");
+    if (!res.ok) {
+      throw new Error(
+        await readErrorMessage(res, "Failed to generate edited PDF.")
+      );
+    }
     return await res.blob();
   };
 
@@ -289,7 +349,10 @@ function ExtractDocument() {
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setErrorMsg("Could not download edited PDF.");
+      setErrorMsg(
+        err.message ||
+          "Could not download edited PDF. Make sure FastAPI (localhost:8000) is running."
+      );
     } finally {
       setExporting(false);
     }
@@ -310,7 +373,10 @@ function ExtractDocument() {
         });
       }
     } catch (err) {
-      setErrorMsg("Could not prepare document for printing.");
+      setErrorMsg(
+        err.message ||
+          "Could not prepare document for printing. Make sure FastAPI (localhost:8000) is running."
+      );
     } finally {
       setExporting(false);
     }
@@ -342,17 +408,16 @@ function ExtractDocument() {
       ? activeField.bbox
       : null;
 
-  // Edited fields on the current page to visually overlay on the document preview
+  const pageHitboxes = fields.filter(
+    (f) => f.bbox && f.bbox.page === currentPage
+  );
+
   const pageOverlays = fields.filter((f) => {
     if (!f.bbox || f.bbox.page !== currentPage) return false;
     const curr = String(f.fieldValue ?? "").trim();
     const orig = String(originalMap[f.fieldName] ?? "").trim();
     return curr !== orig;
   });
-
-  const pageHitboxes = fields.filter(
-    (f) => f.bbox && f.bbox.page === currentPage
-  );
 
   const previewUrl = filePath
     ? `http://localhost:8000/preview-page?fileUrl=${encodeURIComponent(
@@ -463,7 +528,7 @@ function ExtractDocument() {
                   className="block max-w-full h-auto select-none"
                 />
 
-                {/* Clickable hitboxes for all fields on the current page */}
+                {/* Clickable hitboxes to jump straight to any field */}
                 {pageHitboxes.map((item) => (
                   <button
                     key={`hitbox-${item.id}`}
@@ -530,41 +595,58 @@ function ExtractDocument() {
 
         {/* ================= RIGHT: Dynamic Extracted Information Form ================= */}
         <div className="lg:col-span-7 bg-white border border-gray-200 rounded-2xl shadow-sm p-6 flex flex-col">
-          <div className="pb-4 border-b border-gray-100 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="pb-4 border-b border-gray-100 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-[#111827]">
                 Extracted Information
               </h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                Click any field to highlight it on the document. Edits overlay
-                live on the preview.
+                Fields are extracted automatically. Click any field or spot on
+                the document to edit it.
               </p>
             </div>
 
-            <button
-              type="button"
-              disabled={extracting || loadingData}
-              onClick={handleRunOcr}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1D3B2D] bg-[#EFF6F2] border border-[#C6E7D4] hover:bg-[#1D3B2D] hover:text-white disabled:opacity-60 rounded-lg transition cursor-pointer self-start sm:self-auto"
-            >
-              <ScanText className="w-3.5 h-3.5" />
-              <span>{extracting ? "Extracting..." : "Run OCR"}</span>
-            </button>
+            {extracting}
           </div>
 
-          {loadingData ? (
-            <div className="py-12 text-center text-xs text-gray-400">
-              Loading extracted document information...
+          {!shipmentId || !documentId ? (
+            <div className="py-16 text-center border border-dashed border-gray-200 rounded-xl bg-gray-50/50">
+              <FileText className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+              <p className="text-sm font-semibold text-gray-700">
+                No document selected
+              </p>
+              <p className="text-xs text-gray-500 mt-1">
+                Go back to Shipments, check a document, and click{" "}
+                <span className="font-semibold">Edit Document</span>.
+              </p>
+            </div>
+          ) : loadingData ? (
+            <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-gray-400">
+              <Loader2 className="w-5 h-5 animate-spin text-[#2F6A4F]" />
+              <span>Loading extracted document information...</span>
+            </div>
+          ) : extracting ? (
+            <div className="py-16 flex flex-col items-center justify-center gap-2 border border-dashed border-[#C6E7D4] rounded-xl bg-[#F8FBF9]">
+              <Loader2 className="w-6 h-6 animate-spin text-[#2F6A4F]" />
+              <p className="text-sm font-semibold text-[#1D3B2D]">
+                Extracting fields automatically...
+              </p>
+              <p className="text-xs text-gray-500">
+                Reading document layout with PaddleOCR and Gemini.
+              </p>
             </div>
           ) : fields.length === 0 ? (
             <div className="py-16 text-center border border-dashed border-gray-200 rounded-xl bg-gray-50/50">
               <ScanText className="w-8 h-8 text-gray-300 mx-auto mb-2" />
               <p className="text-sm font-semibold text-gray-700">
-                No extracted fields yet
+                {errorMsg
+                  ? "Extraction could not complete"
+                  : "No readable fields detected"}
               </p>
               <p className="text-xs text-gray-500 mt-1">
-                Click <span className="font-semibold">Run OCR</span> to extract
-                all fields from this document automatically.
+                {errorMsg
+                  ? "Resolve the issue shown below and refresh the page to extract automatically."
+                  : "This document did not return any readable text fields."}
               </p>
             </div>
           ) : (
@@ -601,7 +683,9 @@ function ExtractDocument() {
                         rows={3}
                         value={item.fieldValue}
                         onFocus={() => handleFocusField(item)}
-                        onChange={(e) => handleFieldValueChange(item.id, e.target.value)}
+                        onChange={(e) =>
+                          handleFieldValueChange(item.id, e.target.value)
+                        }
                         placeholder="Missing value — click to enter"
                         className="w-full px-3 py-2 text-sm text-[#111827] bg-gray-50/60 border border-gray-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1D3B2D]"
                       />
@@ -611,7 +695,9 @@ function ExtractDocument() {
                         type="text"
                         value={item.fieldValue}
                         onFocus={() => handleFocusField(item)}
-                        onChange={(e) => handleFieldValueChange(item.id, e.target.value)}
+                        onChange={(e) =>
+                          handleFieldValueChange(item.id, e.target.value)
+                        }
                         placeholder="Missing value — click to enter"
                         className="w-full px-3 py-2 text-sm text-[#111827] bg-gray-50/60 border border-gray-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1D3B2D]"
                       />
@@ -678,7 +764,7 @@ function ExtractDocument() {
         <div className="flex items-center gap-2.5 self-end sm:self-auto">
           <button
             type="button"
-            disabled={exporting || !filePath}
+            disabled={exporting || loadingData || extracting || !filePath}
             onClick={handleDownloadPdf}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-200 hover:bg-[#1D3B2D] hover:text-white hover:border-[#1D3B2D] disabled:opacity-50 rounded-lg transition cursor-pointer"
           >
@@ -687,7 +773,7 @@ function ExtractDocument() {
           </button>
           <button
             type="button"
-            disabled={exporting || !filePath}
+            disabled={exporting || loadingData || extracting || !filePath}
             onClick={handlePrint}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-200 hover:bg-[#1D3B2D] hover:text-white hover:border-[#1D3B2D] disabled:opacity-50 rounded-lg transition cursor-pointer"
           >
@@ -696,7 +782,7 @@ function ExtractDocument() {
           </button>
           <button
             type="button"
-            disabled={saving || loadingData}
+            disabled={saving || loadingData || extracting}
             onClick={handleSaveChanges}
             className="px-4 py-2 text-xs font-semibold text-white bg-[#1D3B2D] hover:bg-[#162E23] disabled:opacity-60 rounded-lg transition cursor-pointer"
           >
