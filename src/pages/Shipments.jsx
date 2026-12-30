@@ -16,8 +16,10 @@ import {
   ExternalLink,
 } from "lucide-react";
 
+// Define the supported file formats for document uploads.
 const ALLOWED_EXTENSIONS = ["pdf", "png", "jpg", "jpeg"];
 
+// Convert file size from bytes into a human-readable format.
 function formatFileSize(bytes) {
   if (!bytes && bytes !== 0) return "-";
   if (bytes < 1024) return `${bytes} B`;
@@ -25,23 +27,35 @@ function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+// Extract the file extension and convert it to lowercase for validation.
 function getFileExtension(filename) {
   return filename.split(".").pop().toLowerCase();
 }
 
 function Shipments() {
+  // Initialize navigation and DOM references for page interactions.
   const navigate = useNavigate();
   const detailRef = useRef(null);
   const uploadInputRef = useRef(null);
 
+  // Retrieve the currently logged-in user's information from local storage.
   const storedUser = localStorage.getItem("user");
   const currentUser = storedUser ? JSON.parse(storedUser) : null;
 
+  // Shipment data and loading states
   const [shipments, setShipments] = useState([]);
   const [selectedShipment, setSelectedShipment] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // Edit Shipment Modal states
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingShipment, setEditingShipment] = useState(null);
+  const [editReference, setEditReference] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editError, setEditError] = useState("");
+  const [editing, setEditing] = useState(false);
 
   // Documents for selected shipment
   const [documents, setDocuments] = useState([]);
@@ -65,14 +79,19 @@ function Shipments() {
     currentUser?.role === "Manager" || currentUser?.role === "CCM";
   const workspaceLabel = isManager ? "CCM WORKSPACE" : "CDE WORKSPACE";
 
+  // Retrieve all shipment records from the Spring Boot backend.
   const fetchShipments = async () => {
     try {
       setLoading(true);
       setError("");
       const response = await fetch("http://localhost:8080/api/shipments");
+
+      // Check whether the server returned a successful HTTP response.
       if (!response.ok) throw new Error("Failed to fetch shipments.");
       const data = await response.json();
       setShipments(data);
+
+      // Automatically select the first shipment when no shipment is selected.
       if (data.length > 0 && !selectedShipment) {
         setSelectedShipment(data[0]);
       }
@@ -85,6 +104,7 @@ function Shipments() {
     }
   };
 
+  // Retrieve all documents associated with the selected shipment.
   const fetchDocuments = async (shipmentId) => {
     if (!shipmentId) return;
     try {
@@ -106,10 +126,12 @@ function Shipments() {
     }
   };
 
+  // Fetch shipment records when the component is first mounted.
   useEffect(() => {
     fetchShipments();
   }, []);
 
+  // Fetch documents whenever the selected shipment changes.
   useEffect(() => {
     if (selectedShipment?.shipmentId) {
       setSelectedDocIds([]);
@@ -117,6 +139,7 @@ function Shipments() {
     }
   }, [selectedShipment?.shipmentId]);
 
+  // Select the shipment and smoothly scroll to its document details.
   const handleOpenShipment = (shipment) => {
     setSelectedShipment(shipment);
     setActionMessage("");
@@ -125,6 +148,80 @@ function Shipments() {
     }, 50);
   };
 
+  // ================= Edit Shipment Modal Handlers =================
+  // Open the Edit Shipment modal pre-filled with the selected shipment's details.
+  const openEditModal = (shipment) => {
+    setEditingShipment(shipment);
+    setEditReference(shipment.shipmentReference || "");
+    setEditDescription(shipment.shipmentDescription || "");
+    setEditError("");
+    setShowEditModal(true);
+  };
+
+  // Reset and close the Edit Shipment modal.
+  const closeEditModal = () => {
+    setShowEditModal(false);
+    setEditingShipment(null);
+    setEditReference("");
+    setEditDescription("");
+    setEditError("");
+  };
+
+  // Validate and send the updated shipment details to the backend.
+  const handleEditShipmentSubmit = async (e) => {
+    e.preventDefault();
+    if (!editingShipment?.shipmentId) return;
+
+    const cleanRef = editReference.trim();
+    const cleanDesc = editDescription.trim();
+
+    if (!cleanRef) {
+      setEditError("Shipment reference is required.");
+      return;
+    }
+    if (cleanDesc.length > 300) {
+      setEditError("Shipment description must be 300 characters or fewer.");
+      return;
+    }
+
+    setEditing(true);
+    setEditError("");
+    try {
+      const response = await fetch(
+        `http://localhost:8080/api/shipments/${editingShipment.shipmentId}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            shipmentReference: cleanRef,
+            shipmentDescription: cleanDesc || null,
+          }),
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setEditError(data.message || "Failed to update shipment.");
+        return;
+      }
+
+      // Sync the updated shipment in both the table list and the detail card.
+      setShipments((prev) =>
+        prev.map((s) => (s.shipmentId === data.shipmentId ? data : s))
+      );
+      if (selectedShipment?.shipmentId === data.shipmentId) {
+        setSelectedShipment(data);
+      }
+
+      closeEditModal();
+    } catch (err) {
+      setEditError("Cannot connect to server. Please try again.");
+    } finally {
+      setEditing(false);
+    }
+  };
+
+  // Filter shipments by ID, reference number, or description.
   const filteredShipments = shipments.filter((s) => {
     const q = searchTerm.toLowerCase();
     return (
@@ -134,12 +231,14 @@ function Shipments() {
     );
   });
 
+  // Format the ISO date-time string for display in the shipment table.
   const formatDateTime = (isoString) => {
     if (!isoString) return "-";
     return isoString.replace("T", " ").substring(0, 19);
   };
 
   // ================= Document Checkbox Toggle =================
+  // Toggle the selection state of a document and clear previous action messages.
   const toggleDocSelection = (docId) => {
     setSelectedDocIds((prev) =>
       prev.includes(docId)
@@ -154,7 +253,7 @@ function Shipments() {
     const incoming = Array.from(fileList);
     const valid = [];
     let hasInvalid = false;
-
+    // Validate file extensions and prepare supported files for upload.
     incoming.forEach((file) => {
       const ext = getFileExtension(file.name);
       if (!ALLOWED_EXTENSIONS.includes(ext)) {
@@ -181,6 +280,7 @@ function Shipments() {
     }
   };
 
+  // Handle files dropped into the upload area.
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragging(false);
@@ -203,6 +303,7 @@ function Shipments() {
   const handleUploadSubmit = async () => {
     if (!selectedShipment?.shipmentId) return;
 
+    // Validate the selected files before starting the upload or replacement process.
     if (uploadMode === "replace") {
       if (stagedFiles.length !== selectedDocIds.length) {
         setUploadError(
@@ -222,14 +323,20 @@ function Shipments() {
     setUploading(true);
     setUploadError("");
     try {
+      // Create multipart form data to transfer files to the backend.
       const formData = new FormData();
+
+      // Include document IDs when replacing existing documents.
       if (uploadMode === "replace") {
         selectedDocIds.forEach((id) => formData.append("documentIds", id));
       }
+
+      // Append all staged files to the form data.
       stagedFiles.forEach((item) => {
         formData.append("files", item.file);
       });
 
+      // Select the appropriate API endpoint based on the upload mode.
       const url =
         uploadMode === "replace"
           ? `http://localhost:8080/api/shipments/${selectedShipment.shipmentId}/documents/replace`
@@ -268,6 +375,8 @@ function Shipments() {
       setActionMessage("Please check 1 document to edit.");
       return;
     }
+
+    // Ensure that exactly one document is selected before opening the extraction page.
     if (selectedDocIds.length > 1) {
       setActionMessage(
         "You can only edit 1 document at a time. Please uncheck the others."
@@ -277,6 +386,8 @@ function Shipments() {
     const selectedDoc = documents.find(
       (doc) => doc.documentId === selectedDocIds[0]
     );
+
+    // Navigate to the document extraction page with the selected shipment and document data.
     navigate("/documents/extract", {
       state: {
         shipment: selectedShipment,
@@ -300,6 +411,7 @@ function Shipments() {
 
     setRemoving(true);
     try {
+      // Send a DELETE request containing the selected document IDs.
       const response = await fetch(
         `http://localhost:8080/api/shipments/${selectedShipment.shipmentId}/documents`,
         {
@@ -327,6 +439,7 @@ function Shipments() {
     }
   };
 
+  // Prepare the upload modal for replacing the selected documents.
   const handleReplaceDocument = () => {
     if (selectedDocIds.length === 0) {
       setActionMessage("Please check at least 1 document to replace.");
@@ -339,6 +452,7 @@ function Shipments() {
     setShowUploadModal(true);
   };
 
+  // Ensure that the shipment contains documents before starting document analysis.
   const handleAnalyseDocuments = () => {
     if (documents.length === 0) {
       setActionMessage(
@@ -346,6 +460,7 @@ function Shipments() {
       );
       return;
     }
+    // Navigate to the analysis page using the selected shipment ID.
     navigate("/document-analysis", {
       state: { shipmentId: selectedShipment.shipmentId },
     });
@@ -401,15 +516,16 @@ function Shipments() {
           <table className="w-full table-fixed text-left border-collapse">
             <thead className="sticky top-0 z-10 bg-[#F9FAFB] shadow-xs">
               <tr className="border-b border-gray-200 text-xs font-semibold text-gray-500">
-                <th className="py-3.5 px-4 w-[14%]">Shipment Id</th>
-                <th className="py-3.5 px-4 w-[14%]">Shipment Reference</th>
-                <th className="py-3.5 px-4 w-[28%]">Shipment Description</th>
-                <th className="py-3.5 px-4 w-[15%]">Created By</th>
-                <th className="py-3.5 px-4 w-[19%]">Created At</th>
-                <th className="py-3.5 px-4 w-[10%] text-center">Action</th>
+                <th className="py-3.5 px-4 w-[13%]">Shipment Id</th>
+                <th className="py-3.5 px-4 w-[13%]">Shipment Reference</th>
+                <th className="py-3.5 px-4 w-[25%]">Shipment Description</th>
+                <th className="py-3.5 px-4 w-[14%]">Created By</th>
+                <th className="py-3.5 px-4 w-[18%]">Created At</th>
+                <th className="py-3.5 px-4 w-[17%] text-center">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-sm">
+              {/* Display loading, empty, or filtered shipment records based on the current state. */}
               {loading ? (
                 <tr>
                   <td colSpan="6" className="py-10 text-center text-gray-500">
@@ -448,14 +564,24 @@ function Shipments() {
                       <td className="py-4 px-4 text-gray-600 break-words">
                         {formatDateTime(shipment.createdAt)}
                       </td>
-                      <td className="py-4 px-4 text-center">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenShipment(shipment)}
-                          className="px-4 py-1.5 text-xs font-semibold text-gray-700 bg-white border border-gray-200 hover:border-[#1D3B2D] hover:text-[#1D3B2D] rounded-lg transition cursor-pointer"
-                        >
-                          Open
-                        </button>
+                      <td className="py-4 px-3 text-center">
+                        <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenShipment(shipment)}
+                            className="px-3 py-1.5 text-xs font-semibold text-gray-700 bg-white border border-gray-200 hover:border-[#1D3B2D] hover:text-[#1D3B2D] rounded-lg transition cursor-pointer"
+                          >
+                            Open
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(shipment)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-gray-700 bg-white border border-gray-200 hover:bg-[#1D3B2D] hover:text-white hover:border-[#1D3B2D] rounded-lg transition cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -477,9 +603,11 @@ function Shipments() {
           ref={detailRef}
           className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6"
         >
-          <h2 className="text-lg font-bold text-[#111827] pb-4 border-b border-gray-100 mb-5">
-            Shipment {selectedShipment.shipmentId}
-          </h2>
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-gray-100 mb-5">
+            <h2 className="text-lg font-bold text-[#111827]">
+              Shipment {selectedShipment.shipmentId}
+            </h2>
+          </div>
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5">
             <div>
@@ -599,11 +727,11 @@ function Shipments() {
                       <input
                         type="checkbox"
                         checked={isDocSelected}
-                        onChange={() => {}}
-                        onClick={(e) => {
+                        onChange={(e) => {
                           e.stopPropagation();
                           toggleDocSelection(doc.documentId);
                         }}
+                        onClick={(e) => e.stopPropagation()}
                         className="w-4 h-4 accent-[#1D3B2D] rounded cursor-pointer"
                       />
                     </div>
@@ -621,6 +749,116 @@ function Shipments() {
             <Sparkles className="w-4 h-4" />
             <span>Analyse Documents</span>
           </button>
+        </div>
+      )}
+
+      {/* ================= Edit Shipment Modal ================= */}
+      {showEditModal && editingShipment && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
+          <div className="w-full max-w-md bg-white border border-gray-200 rounded-2xl shadow-xl p-6">
+            <div className="flex items-start justify-between gap-4 mb-4">
+              <div>
+                <h2 className="text-lg font-bold text-[#111827]">
+                  Edit Shipment
+                </h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Update the reference or description for{" "}
+                  <span className="font-semibold text-[#111827]">
+                    {editingShipment.shipmentId}
+                  </span>
+                  .
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={editing}
+                onClick={closeEditModal}
+                className="text-gray-400 hover:text-gray-600 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleEditShipmentSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                  Shipment Id
+                </label>
+                <input
+                  type="text"
+                  value={editingShipment.shipmentId}
+                  disabled
+                  className="w-full px-3.5 py-2.5 text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-lg cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                  Shipment Reference <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={editReference}
+                  onChange={(e) => {
+                    setEditReference(e.target.value);
+                    if (editError) setEditError("");
+                  }}
+                  placeholder="Enter shipment reference"
+                  className="w-full px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-400 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D3B2D]"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold text-gray-700">
+                    Shipment Description{" "}
+                    <span className="font-normal text-gray-400">
+                      (optional)
+                    </span>
+                  </label>
+                  <span className="text-[11px] text-gray-400">
+                    {editDescription.length}/300
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  maxLength={300}
+                  value={editDescription}
+                  onChange={(e) => {
+                    setEditDescription(e.target.value);
+                    if (editError) setEditError("");
+                  }}
+                  placeholder="Enter shipment description"
+                  className="w-full px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-400 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D3B2D] resize-none"
+                />
+              </div>
+
+              {editError && (
+                <div className="p-2.5 text-xs text-[#B4534B] bg-red-50 border border-red-200 rounded-lg flex items-center gap-2">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{editError}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={editing}
+                  onClick={closeEditModal}
+                  className="px-4 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 disabled:opacity-60 rounded-lg transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editing}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#1D3B2D] hover:bg-[#162E23] disabled:opacity-60 rounded-lg transition cursor-pointer"
+                >
+                  {editing ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
@@ -754,6 +992,7 @@ function Shipments() {
               </p>
             </div>
 
+            {/* Display the selected files before submission. */}
             {stagedFiles.length > 0 && (
               <div className="max-h-40 overflow-y-auto divide-y divide-gray-100 mb-4 border border-gray-100 rounded-xl px-3">
                 {stagedFiles.map((item) => (
@@ -784,6 +1023,7 @@ function Shipments() {
               </div>
             )}
 
+            {/* Display file validation or upload errors. */}
             {uploadError && (
               <div className="mb-4 p-2.5 text-xs text-[#B4534B] bg-red-50 border border-red-200 rounded-lg flex items-center gap-2">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
